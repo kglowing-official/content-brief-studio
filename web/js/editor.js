@@ -1,7 +1,10 @@
 import { api, pollJob } from './api.js';
-import { getAt, removeAt } from './doc.js';
+import { createBlockPalette } from './block-palette.js';
+import {
+  dropBlock, getAt, isBlockList, removeAt, tidyColumns,
+} from './doc.js';
 import { directInsert, directTarget } from './direct.js';
-import { findByPath } from './preview.js';
+import { findBlock, findByPath } from './preview.js';
 
 /**
  * 미리보기에서 누르면 고치고, 블록 사이를 누르면 추가한다.
@@ -9,6 +12,9 @@ import { findByPath } from './preview.js';
  * 고치는 방법은 두 가지다.
  * - **직접 고치기**: 그 자리가 글자뿐이면 지금 글을 그대로 보여 주고 사람이 고쳐 쓴다(Claude 안 씀, 즉시).
  * - **Claude 에게 시키기**: 프롬프트로 시킨다. 스텝 전체·박스처럼 조각이 얽힌 자리는 이쪽만 된다.
+ *
+ * 블록 사이(+ 여기에 추가)에서 연 창에는 탭이 하나 더 있다 — **블록 추가**: 영상·Step·제목·텍스트·구분선을 골라
+ * 문서의 원하는 자리로 끌어다 놓는다(가로 꽉 차게 / 맨 위 블록 옆에 가로 절반, block-palette.js).
  *
  * AI 작업은 한 번에 하나다. 도는 동안에는 문서의 다른 변경(되돌리기·사진 교체·다른 편집)을 막는다 —
  * 서버는 보낸 순간의 문서에 고친 결과를 돌려주므로, 그 사이에 문서가 바뀌면 그 변경이 사라진다.
@@ -29,8 +35,10 @@ export function createEditor({
   const aiBox = $('edit_ai');
   const tabDirect = $('edit_tab_direct');
   const tabAi = $('edit_tab_ai');
-  let target = null; // { mode: 'edit'|'insert', path | containerPath, index, el, direct }
-  let mode = 'ai'; // 'direct' | 'ai'
+  const tabBlock = $('edit_tab_block');
+  const blocksBox = $('edit_blocks');
+  let target = null; // { mode: 'edit'|'insert', path | containerPath, index, el, direct, blocks }
+  let mode = 'ai'; // 'direct' | 'ai' | 'block'(추가 창에서만)
   let running = null; // { jobId }
   let hoverEl = null;
 
@@ -44,7 +52,7 @@ export function createEditor({
   root.addEventListener('mousemove', (ev) => {
     if (!root.classList.contains('is-editable') || running) return setHover(null);
     // 고칠 수 있는 링크 위에서는 문단 대신 링크만 표시한다(누르면 링크 창 — CSS a[data-link]:hover)
-    const t = ev.target.closest('[data-slot], .n-gap, a[data-link]') ? null : ev.target.closest('[data-path]');
+    const t = ev.target.closest('[data-slot], .n-gap, a[data-link], [data-block-delete]') ? null : ev.target.closest('[data-path]');
     setHover(t && root.contains(t) ? t : null);
   });
   root.addEventListener('mouseleave', () => setHover(null));
@@ -78,6 +86,8 @@ export function createEditor({
     const h = pop.offsetHeight;
     let top = r.bottom + window.scrollY + 8;
     if (r.bottom + h + 16 > window.innerHeight && r.top - h - 8 > 0) top = r.top + window.scrollY - h - 8;
+    // 추가 창은 키가 커서 위·아래 어디에도 다 안 들어갈 수 있다 — 그럴 땐 화면 안으로 당긴다
+    if (target?.mode === 'insert') top = Math.max(window.scrollY + 12, Math.min(top, window.scrollY + window.innerHeight - h - 12));
     const left = Math.max(16, Math.min(r.left + window.scrollX, window.scrollX + window.innerWidth - w - 16));
     pop.style.top = `${top}px`;
     pop.style.left = `${left}px`;
@@ -140,22 +150,29 @@ export function createEditor({
 
   function setMode(next) {
     if (!target) return;
-    mode = target.direct && (next === 'direct' || target.direct.aiOff) ? 'direct' : 'ai';
+    if (next === 'block' && target.blocks) mode = 'block';
+    else mode = target.direct && (next === 'direct' || target.direct.aiOff) ? 'direct' : 'ai';
     tabDirect.classList.toggle('is-on', mode === 'direct');
     tabAi.classList.toggle('is-on', mode === 'ai');
+    tabBlock.classList.toggle('is-on', mode === 'block');
     fieldsBox.classList.toggle('hidden', mode !== 'direct');
-    aiBox.classList.toggle('hidden', mode === 'direct');
+    aiBox.classList.toggle('hidden', mode !== 'ai');
+    blocksBox.classList.toggle('hidden', mode !== 'block');
+    // 블록 추가는 끌어 놓기·누르기로 끝난다 — [추가] 버튼이 없다
+    applyBtn.classList.toggle('hidden', mode === 'block');
     // 스텝 제목 줄·표 머리줄은 직접 고치기와 Claude 가 맡는 범위가 다르다(그 줄 ↔ 전체).
     if (target.mode === 'edit') $('edit_pop_where').textContent = mode === 'direct' && target.direct?.where ? target.direct.where : describe(target.path);
     applyBtn.querySelector('.btn-text').textContent = mode === 'direct'
       ? (target.mode === 'edit' ? '저장' : '추가')
       : (target.mode === 'edit' ? '적용' : '추가');
-    $('edit_pop_hint').textContent = mode === 'direct'
-      ? 'Ctrl+Enter 로 저장 · Claude 를 쓰지 않아 바로 반영됩니다'
-      : 'Ctrl+Enter 로 적용';
+    $('edit_pop_hint').textContent = mode === 'block'
+      ? 'Esc 로 끌기 취소 · 넣은 블록은 되돌리기로 뺄 수 있습니다'
+      : mode === 'direct'
+        ? 'Ctrl+Enter 로 저장 · Claude 를 쓰지 않아 바로 반영됩니다'
+        : 'Ctrl+Enter 로 적용';
     status.textContent = '';
     status.className = 'fx-status';
-    const first = mode === 'direct' ? fieldsBox.querySelector('[data-key]') : text;
+    const first = mode === 'direct' ? fieldsBox.querySelector('[data-key]') : mode === 'block' ? blocksBox.querySelector('.block-card') : text;
     setTimeout(() => first?.focus(), 0);
   }
 
@@ -165,6 +182,12 @@ export function createEditor({
     t.el.classList.add('is-selected');
     const doc = getDoc();
     t.direct = t.mode === 'edit' ? directTarget(doc, t.path) : directInsert(doc, t.containerPath, t.index);
+    // 블록 추가 탭은 추가 창에만. Do's 항목 사이처럼 블록 목록이 아닌 곳에서 열었으면 탭을 흐리게
+    t.blocks = t.mode === 'insert' && isBlockList(doc, t.containerPath);
+    pop.classList.toggle('is-insert', t.mode === 'insert');
+    tabBlock.classList.toggle('hidden', t.mode !== 'insert');
+    tabBlock.disabled = !t.blocks;
+    tabBlock.title = t.blocks ? '' : "Do's/Don'ts 항목 사이에는 블록을 넣을 수 없습니다";
     $('edit_pop_title').textContent = t.mode === 'edit' ? '이 부분 고치기' : '여기에 추가하기';
     $('edit_pop_where').textContent = t.mode === 'edit' ? describe(t.path) : '두 블록 사이에 새 내용을 넣습니다.';
     text.value = '';
@@ -186,6 +209,7 @@ export function createEditor({
 
   function close() {
     if (running) return;
+    palette.cancel();
     target?.el?.classList.remove('is-selected');
     target = null;
     pop.classList.add('hidden');
@@ -274,7 +298,7 @@ export function createEditor({
   }
 
   function apply() {
-    if (!target || running) return;
+    if (!target || running || mode === 'block') return;
     if (mode === 'direct' && target.direct) applyDirect();
     else applyAi();
   }
@@ -282,6 +306,45 @@ export function createEditor({
   applyBtn.addEventListener('click', apply);
   tabDirect.addEventListener('click', () => setMode('direct'));
   tabAi.addEventListener('click', () => setMode('ai'));
+  tabBlock.addEventListener('click', () => setMode('block'));
+
+  /** 블록 추가 — 놓은 자리(또는 창을 연 자리)에 넣는다. 글·제목은 빈 채라 바로 직접 고치기 창을 연다. */
+  function placeBlock(node, where) {
+    if (running || isLocked()) return;
+    let placed;
+    try {
+      placed = dropBlock(getDoc(), node, where);
+    } catch (e) {
+      status.className = 'fx-status bad';
+      status.textContent = e.message;
+      return;
+    }
+    target?.el?.classList.remove('is-selected');
+    target = null;
+    pop.classList.add('hidden');
+    commit(placed.doc, { flashPath: placed.path });
+    toast(where.side ? '가로 절반으로 넣었습니다' : '넣었습니다');
+    if (node.type === 'paragraph' || node.type === 'heading') {
+      const e = findByPath(root, placed.path);
+      if (e) open({ mode: 'edit', path: placed.path, el: e });
+    }
+  }
+
+  const palette = createBlockPalette({
+    grid: $('edit_block_grid'),
+    pop,
+    root,
+    getDoc,
+    canStart: () => !!target?.blocks && !running && !isLocked(),
+    onPick: (node) => target && placeBlock(node, { containerPath: target.containerPath, index: target.index }),
+    onDrop: (node, where) => placeBlock(node, where),
+  });
+
+  /** 블록을 지운다 — 가로 절반으로 나란히 있던 블록이면 남은 쪽이 다시 가로 꽉 차게(doc.js tidyColumns). */
+  function deleteBlock(path) {
+    commit(tidyColumns(removeAt(getDoc(), path)));
+    toast('지웠습니다 — 되돌리기로 살릴 수 있습니다');
+  }
   pop.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); apply(); }
     if (e.key === 'Escape') close();
@@ -297,10 +360,10 @@ export function createEditor({
   deleteBtn.addEventListener('click', () => {
     if (!target || running || target.mode !== 'edit') return;
     try {
-      commit(removeAt(getDoc(), target.path));
+      deleteBlock(target.path);
+      target.el?.classList.remove('is-selected');
       target = null;
       pop.classList.add('hidden');
-      toast('지웠습니다 — 되돌리기로 살릴 수 있습니다');
     } catch (e) {
       status.className = 'fx-status bad';
       status.textContent = e.message;
@@ -322,6 +385,13 @@ export function createEditor({
     if (link?.dataset.link && onLinkClick) {
       const { at, k } = JSON.parse(link.dataset.link);
       if (onLinkClick({ at, k, el: link })) { close(); return; }
+    }
+    const del = ev.target.closest('[data-block-delete]');
+    if (del) {
+      ev.stopPropagation();
+      close();
+      try { deleteBlock(JSON.parse(del.dataset.blockDelete)); } catch (e) { toast(e.message); }
+      return;
     }
     const reset = ev.target.closest('[data-slot-reset]');
     if (reset) { ev.stopPropagation(); onSlotReset(JSON.parse(reset.dataset.slotReset)); return; }
@@ -345,7 +415,7 @@ export function createEditor({
 
   /** 다시 그린 뒤 방금 바뀐 곳을 잠깐 반짝인다. 여러 곳(전체 수정)이면 첫 곳으로만 화면을 옮긴다(scroll). */
   function flash(path, { scroll = true } = {}) {
-    const e = findByPath(root, path);
+    const e = findByPath(root, path) ?? findBlock(root, path);
     if (!e) return;
     e.classList.add('is-flash');
     if (scroll) e.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

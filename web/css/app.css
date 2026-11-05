@@ -497,6 +497,72 @@ details.card[open] > summary .fx-chevron { transform: rotate(180deg); }
 .edit-field.is-check > label { margin: 0; color: var(--fx-text); font-weight: 500; cursor: pointer; }
 .edit-field.is-check input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--fx-blue); }
 .edit-note { font-size: 0.78rem; color: var(--fx-warning); }
+
+/* 추가 창(+ 여기에 추가) — 블록 목록이 들어가도록 키를 키우고, 세 탭이 같은 높이를 쓴다 */
+.edit-pop.is-insert { height: min(600px, calc(100vh - 24px)); }
+.edit-pop.is-insert #edit_ai,
+.edit-pop.is-insert .edit-fields,
+.edit-pop.is-insert .block-palette { flex: 1 1 auto; min-height: 0; }
+.edit-pop.is-insert #edit_ai { display: flex; }
+.edit-pop.is-insert #edit_pop_text { flex: 1 1 auto; resize: none; }
+.edit-pop.is-insert .edit-fields { max-height: none; }
+.edit-pop.is-insert .edit-field textarea { min-height: 160px; }
+
+/* 블록 추가 탭 — 끌어서 문서에 놓는 블록 카드(web/js/block-palette.js) */
+.block-palette { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overscroll-behavior: contain; }
+.block-palette-hint { font-size: 0.78rem; color: var(--fx-text-weak); line-height: 1.45; }
+.block-palette-hint b { color: var(--fx-text); font-weight: 600; }
+/* 세 줄이면 7개가 창 안에 다 들어온다(두 줄이면 구분선이 창 밖으로 밀렸다) */
+.block-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.block-card {
+  display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  padding: 7px; border: 1px solid var(--fx-input-stroke); border-radius: var(--fx-r-sm);
+  background: var(--fx-card); font: inherit; text-align: left; color: var(--fx-text);
+  cursor: grab; touch-action: none; user-select: none;
+}
+.block-card:hover { border-color: var(--fx-blue); background: var(--fx-blue-weakest); }
+.block-card:focus-visible { outline: 2px solid var(--fx-blue); outline-offset: 1px; }
+.block-name { font-size: 0.85rem; font-weight: 600; }
+.block-note { font-size: 0.72rem; color: var(--fx-text-weaker); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 카드 위 미리보기 — 노션 문서에 놓였을 때 모양을 줄여서 */
+.block-thumb {
+  display: flex; align-items: center; gap: 6px; height: 52px; padding: 6px 7px; margin-bottom: 3px;
+  background: #fff; border: 1px solid rgba(55, 53, 47, 0.12); border-radius: 4px; overflow: hidden;
+  color: rgb(50, 48, 44); pointer-events: none;
+}
+.block-thumb .bt-gray { align-self: stretch; background: #E3E3E3; border-radius: 3px; display: grid; place-items: center; color: #9a9ea6; font-size: 12px; }
+.bt-video .bt-gray { flex: 1 1 auto; }
+.bt-step .bt-gray { flex: 0 0 42%; }
+.block-thumb .bt-lines { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; }
+.block-thumb .bt-title { height: 7px; width: 70%; background: rgba(50, 48, 44, 0.7); border-radius: 2px; }
+.block-thumb .bt-line { height: 5px; background: rgba(55, 53, 47, 0.16); border-radius: 2px; }
+.block-thumb .bt-line.bt-short { width: 60%; }
+.block-thumb .bt-h { font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.block-thumb .bt-h1 { font-size: 19px; }
+.block-thumb .bt-h2 { font-size: 16px; }
+.block-thumb .bt-h3 { font-size: 13px; }
+.block-thumb .bt-rule { flex: 1 1 auto; height: 1px; background: rgba(55, 53, 47, 0.3); }
+
+/* 끄는 동안 — 창은 흐리게(그 밑 문서를 보며 놓는다), 끄는 카드·놓을 자리 표시 */
+.edit-pop.is-dragging { opacity: 0.18; transition: opacity 0.15s; }
+body.is-block-dragging, body.is-block-dragging * { cursor: grabbing !important; user-select: none !important; }
+.block-ghost {
+  position: fixed; left: 0; top: 0; z-index: 80; pointer-events: none;
+  width: 150px; padding: 6px; border-radius: var(--fx-r-sm);
+  background: var(--fx-card); box-shadow: var(--fx-shadow-pop); opacity: 0.95;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.block-ghost .block-thumb { height: 44px; margin: 0; }
+.drop-line {
+  position: fixed; z-index: 70; height: 4px; pointer-events: none;
+  background: var(--fx-blue); border-radius: 2px; box-shadow: 0 0 0 3px rgba(2, 99, 224, 0.15);
+}
+.drop-half {
+  position: fixed; z-index: 70; pointer-events: none; box-sizing: border-box;
+  border: 2px dashed var(--fx-blue); border-radius: 6px; background: rgba(2, 99, 224, 0.08);
+  display: grid; place-items: center; color: var(--fx-blue); font-size: 12px; font-weight: 600;
+}
+
 /* 링크 창 — 텍스트·URL 두 칸 + [적용]·[링크로 이동]·[취소] */
 .link-pop .edit-fields { max-height: none; overflow: visible; }
 .link-pop .edit-pop-actions .secondary-btn { flex: none; padding: 8px 12px; }

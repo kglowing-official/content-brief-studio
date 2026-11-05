@@ -163,7 +163,19 @@ ol.n-sublist ol.n-sublist { list-style-type: lower-roman; }
   pointer-events: none;
 }
 @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-.notion-doc [data-path].is-flash { animation: flash 1.4s ease; }
+.notion-doc [data-path].is-flash, .notion-doc [data-block].is-flash { animation: flash 1.4s ease; }
+/* 빈 글·제목(블록 추가로 막 넣은 것) — 흐린 안내 글. 노션에는 빈 줄로 간다 */
+.notion-doc.is-editable .is-blank::before { content: attr(data-placeholder); color: var(--n-weak); font-weight: 400; }
+/* 블록 추가로 넣은 영상 블록 — 위에 올리면 지우는 단추(상자를 누르면 영상 메뉴라 고치기 창이 없다) */
+.n-block-del {
+  position: absolute; top: 10px; left: 6px; z-index: 2;
+  background: rgba(18, 28, 45, 0.75); color: #fff; border: none; border-radius: 6px;
+  font-size: 11px; padding: 3px 7px; cursor: pointer; display: none;
+}
+.notion-doc.is-editable .n-block:hover > .n-block-del { display: block; }
+.n-block:has(> .n-slot.has-panel) > .n-block-del { display: none !important; }
+/* 끌어 놓는 동안에는 창을 연 틈 표시를 감춘다(놓을 자리 표시와 헷갈리지 않게) */
+.notion-doc.is-dropping .n-gap.is-selected::before, .notion-doc.is-dropping .n-gap.is-selected::after { opacity: 0; }
 @keyframes flash { 0% { background-color: rgba(20, 176, 83, 0.18); } 100% { background-color: transparent; } }
 
 .n-gap { position: relative; height: 12px; margin: -6px 0; z-index: 3; cursor: copy; }

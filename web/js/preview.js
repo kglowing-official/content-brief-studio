@@ -6,7 +6,8 @@ import {
  * 문서 트리 → 노션처럼 보이는 DOM.
  *
  * 누를 수 있는 곳에는 data-path(문서 안 경로, JSON)를, 블록 사이 틈에는 data-gap(추가할 배열 경로)과
- * data-index 를 단다. 편집기는 이 표시만 보고 무엇을 고칠지 안다.
+ * data-index 를 단다. 편집기는 이 표시만 보고 무엇을 고칠지 안다. 목록의 블록마다 data-block(그 블록 경로)도 달아
+ * 블록 추가 탭에서 끌어 온 블록을 놓을 자리를 찾는다.
  * LLM 이 쓴 글은 innerHTML 로 넣지 않는다 — 인라인 마크다운을 조각으로 나눠 DOM 으로 만든다.
  */
 
@@ -63,10 +64,11 @@ function gap(containerPath, index) {
 }
 
 /**
- * 영상·GIF 상자로 여는 사진 자리인가 — 스텝의 참고 GIF, 그리고 불러온 브리프의 제품 사진 밖 모든 자리
- * (그 옆·아래 글로 장면을 찾는다, doc.js slotScene). 제품 사진은 사진만 올린다. main.js onSlotClick 과 짝.
+ * 영상·GIF 상자로 여는 사진 자리인가 — 스텝의 참고 GIF, [블록 추가]로 넣은 영상 블록(slot 'video'), 그리고 불러온 브리프의
+ * 제품 사진 밖 모든 자리(그 옆·아래 글로 장면을 찾는다, doc.js slotScene). 제품 사진은 사진만 올린다. main.js onSlotClick 과 짝.
  */
-export const isVideoSlot = (doc, node) => node?.slot === 'step' || (doc?.origin === 'import' && node?.slot !== 'product');
+export const isVideoSlot = (doc, node) => node?.slot === 'step' || node?.slot === 'video'
+  || (doc?.origin === 'import' && node?.slot !== 'product');
 
 /** 노션에서 줄여 둔 사진 크기 — 노션 본문(708px)보다 우리 미리보기(760px)가 조금 넓어 그만큼 키운다. */
 function sizeStyle(node) {
@@ -171,13 +173,36 @@ export function renderSceneCard(scene) {
         : el('div', { class: 'n-p n-empty' }, '(이 사진 옆·아래에 글이 없습니다)')));
 }
 
+/**
+ * 목록(맨 위·박스 안·칸 안)의 블록 하나. 고치는 화면이면 data-block(문서 경로)을 단다 —
+ * 블록 추가 탭에서 끌어 온 블록을 놓을 자리를 이걸로 찾는다(block-palette.js).
+ */
+function renderBlock(doc, n, path, ctx) {
+  const e = renderNode(doc, n, path, ctx);
+  if (ctx.editable) e.dataset.block = P(path);
+  return e;
+}
+
+/**
+ * 빈 글·제목(블록 추가 탭으로 막 넣은 것) — 고치는 화면에서만 흐린 안내 글(CSS ::before). 노션에는 빈 줄로 간다.
+ * @returns {{ cls: string, data: object }} 붙일 class 와 dataset
+ */
+function blank(text, path, ctx, hint) {
+  if (!ctx.editable || String(text ?? '').trim()) return { cls: '', data: { path: P(path) } };
+  return { cls: ' is-blank', data: { path: P(path), placeholder: hint } };
+}
+
 function renderNode(doc, n, path, ctx) {
   const lang = ctx.lang;
   switch (n.type) {
-    case 'paragraph':
-      return el('div', { class: `n-block n-p ${colorClass(n.color)}`, dataset: { path: P(path) } }, rich(nodeText(n, lang), [...path, 'text']));
-    case 'heading':
-      return el('div', { class: `n-block n-h n-h${n.level} ${colorClass(n.color)}`, dataset: { path: P(path) } }, rich(nodeText(n, lang), [...path, 'text']));
+    case 'paragraph': {
+      const b = blank(nodeText(n, lang), path, ctx, '텍스트 — 눌러서 쓰기');
+      return el('div', { class: `n-block n-p ${colorClass(n.color)}${b.cls}`, dataset: b.data }, rich(nodeText(n, lang), [...path, 'text']));
+    }
+    case 'heading': {
+      const b = blank(nodeText(n, lang), path, ctx, `제목 ${n.level} — 눌러서 쓰기`);
+      return el('div', { class: `n-block n-h n-h${n.level} ${colorClass(n.color)}${b.cls}`, dataset: b.data }, rich(nodeText(n, lang), [...path, 'text']));
+    }
     case 'embed':
       return el('div', { class: 'n-block n-embed', dataset: { path: P(path) } },
         el('span', { class: 'n-embed-kind' }, EMBED_KIND[n.kind] ?? '링크'),
@@ -187,7 +212,11 @@ function renderNode(doc, n, path, ctx) {
     case 'divider': return el('hr', { class: 'n-block n-divider', dataset: { path: P(path) } });
     case 'image':
       return el('div', { class: 'n-block' }, slot({ ...n, displayLabel: n.slot === 'product' ? '제품 이미지' : n.label }, path,
-        n.slot === 'product' ? 'product' : '', { video: isVideoSlot(doc, n) }));
+        n.slot === 'product' ? 'product' : '', { video: isVideoSlot(doc, n) }),
+      // [블록 추가]로 넣은 영상 블록은 상자를 누르면 영상 메뉴라 고치기 창이 안 열린다 — 위에 올리면 지우는 단추(editor.js)
+      ctx.editable && n.slot === 'video'
+        ? el('button', { type: 'button', class: 'n-block-del', dataset: { blockDelete: P(path) }, title: '이 영상 블록 지우기' }, '블록 삭제')
+        : null);
     case 'columns': {
       // 노션의 칸 나누기 — 칸마다 사이 틈(추가 자리)을 단다. 칸 비율은 노션 값 그대로.
       const total = (n.ratios ?? []).reduce((a, b) => a + b, 0);
@@ -196,7 +225,7 @@ function renderNode(doc, n, path, ctx) {
         const box = el('div', { class: 'n-col', style: total > 0 ? `flex: ${(n.ratios[c] / total).toFixed(4)} 1 0;` : null });
         (col ?? []).forEach((child, i) => {
           if (ctx.editable) box.append(gap(cPath, i));
-          box.append(renderNode(doc, child, [...cPath, i], ctx));
+          box.append(renderBlock(doc, child, [...cPath, i], ctx));
         });
         if (ctx.editable) box.append(gap(cPath, (col ?? []).length));
         return box;
@@ -215,7 +244,7 @@ function renderNode(doc, n, path, ctx) {
       const cPath = [...path, 'children'];
       kids.forEach((c, i) => {
         if (ctx.editable) body.append(gap(cPath, i));
-        body.append(renderNode(doc, c, [...cPath, i], ctx));
+        body.append(renderBlock(doc, c, [...cPath, i], ctx));
       });
       if (ctx.editable) body.append(gap(cPath, kids.length));
       return el('div', { class: `n-block n-callout bg-${n.color || 'default'}`, dataset: { path: P(path) } },
@@ -284,7 +313,7 @@ export function renderDoc(root, doc, { editable = true, lang = 'ko' } = {}) {
   }, doc.title || '(브리프 이름 없음)'));
   (doc.nodes ?? []).forEach((n, i) => {
     if (editable) root.append(gap(['nodes'], i));
-    root.append(renderNode(doc, n, ['nodes', i], ctx));
+    root.append(renderBlock(doc, n, ['nodes', i], ctx));
   });
   if (editable) root.append(gap(['nodes'], (doc.nodes ?? []).length));
 }
@@ -292,4 +321,10 @@ export function renderDoc(root, doc, { editable = true, lang = 'ko' } = {}) {
 export function findByPath(root, path) {
   const key = P(path);
   return [...root.querySelectorAll('[data-path]')].find((e) => e.dataset.path === key) ?? null;
+}
+
+/** 목록의 블록 하나(data-block) — 사진·칸 나누기처럼 누를 자리 표시(data-path)가 없는 블록도 찾는다. */
+export function findBlock(root, path) {
+  const key = P(path);
+  return [...root.querySelectorAll('[data-block]')].find((e) => e.dataset.block === key) ?? null;
 }

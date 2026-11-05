@@ -222,10 +222,16 @@
     <div class="edit-tabs" id="edit_tabs" role="tablist">
       <button type="button" class="edit-tab" id="edit_tab_direct" role="tab">직접 고치기</button>
       <button type="button" class="edit-tab" id="edit_tab_ai" role="tab">Claude 에게 시키기</button>
+      <button type="button" class="edit-tab hidden" id="edit_tab_block" role="tab">블록 추가</button>
     </div>
     <div class="edit-fields hidden" id="edit_fields"></div>
     <div id="edit_ai">
       <textarea id="edit_pop_text" placeholder="예) 더 짧고 재밌게 / 성분 이름을 넣어 줘 / 이 스텝을 두 개로 나눠 줘"></textarea>
+    </div>
+    <!-- 블록 추가 탭 — 끌어서 문서의 원하는 자리에 놓는다(web/js/block-palette.js) -->
+    <div class="block-palette hidden" id="edit_blocks">
+      <p class="block-palette-hint">끌어서 문서의 원하는 자리에 놓으세요. 블록 양쪽 끝에 놓으면 그 블록 옆에 <b>가로 절반</b>, 블록 사이에 놓으면 <b>가로 꽉 차게</b> 들어갑니다. 누르기만 하면 이 자리에 넣습니다.</p>
+      <div class="block-grid" id="edit_block_grid"></div>
     </div>
     <div class="edit-pop-actions">
       <button type="button" class="primary-btn" id="edit_pop_apply"><span class="btn-text">적용</span><span class="loader"></span></button>

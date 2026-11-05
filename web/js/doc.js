@@ -191,6 +191,119 @@ export function fixup(doc) {
   return doc;
 }
 
+// ── 블록 추가(편집 창 [블록 추가] 탭에서 끌어 놓기 — web/js/block-palette.js) ─────────
+
+/**
+ * 블록 추가 탭의 블록 하나로 새 노드를 만든다. 다른 곳에서 만든 노드와 같은 모양이라 기능(영상 상자·스텝 칸 고치기·
+ * 레퍼런스 검색·노션 게시)이 그대로 돈다. 영상은 스텝이 아닌 영상·GIF 자리(slot 'video' — preview.js isVideoSlot).
+ * 제목·글은 빈 채로 넣는다(미리보기에 흐린 안내 글, 노션에는 빈 줄) — 놓자마자 직접 고치기 창이 열린다.
+ */
+export function newBlock(kind) {
+  switch (kind) {
+    case 'video': return { type: 'image', id: uid(), slot: 'video', label: '참고 GIF', ratio: VIDEO_RATIO.wide };
+    case 'step':
+      return {
+        type: 'step', id: uid(), title: '새 스텝', hook: false, star: false, seconds: 3,
+        image: stepImage(), action: [], visual: [], subtitle: [], narration: [],
+      };
+    case 'h1':
+    case 'h2':
+    case 'h3': return { type: 'heading', id: uid(), level: Number(kind[1]), text: '' };
+    case 'text': return { type: 'paragraph', id: uid(), text: '' };
+    case 'divider': return { type: 'divider', id: uid() };
+    default: throw new Error(`모르는 블록입니다: ${kind}`);
+  }
+}
+
+/**
+ * 영상 블록 회색 네모의 비율(세로/가로). 가로 꽉 차게면 16:9 — 스텝 GIF 처럼 세로로 두면 760px 폭에 키가 1350px 이 된다.
+ * 칸 안(가로 절반)이면 스텝 참고 GIF 와 같은 세로 9:16. 영상·GIF 를 넣으면 그 모양대로 바뀐다.
+ */
+const VIDEO_RATIO = { wide: 0.5625, half: 1.78 };
+const fitVideo = (node, half) => (node.type === 'image' && node.slot === 'video'
+  ? { ...node, ratio: half ? VIDEO_RATIO.half : VIDEO_RATIO.wide } : node);
+
+/** 블록을 넣을 수 있는 목록인가 — 맨 위·박스 안·칸 나누기의 한 칸. Do's 항목(grid.items)·스텝 오른쪽 칸 끝은 아니다. */
+export function isBlockList(doc, containerPath) {
+  if (!Array.isArray(containerPath) || !Array.isArray(getAt(doc, containerPath))) return false;
+  if (containerPath.length === 1) return containerPath[0] === 'nodes';
+  if (containerPath[containerPath.length - 1] === 'children') return getAt(doc, containerPath.slice(0, -1))?.type === 'callout';
+  return containerPath[containerPath.length - 2] === 'columns' && getAt(doc, containerPath.slice(0, -2))?.type === 'columns';
+}
+
+/** 옆에 나란히(가로 절반) 놓을 수 없는 블록 — 노션에서 그 자체가 칸 나누기라 칸 안에 다시 넣을 수 없다. */
+const NO_SIDE = new Set(['step', 'grid', 'columns']);
+
+/**
+ * 이 자리에 이 블록을 놓을 수 있는가.
+ * target = { containerPath, index }            — 그 목록의 index 자리에(그 목록 폭 그대로, 맨 위면 가로 꽉 차게)
+ *        | { path: ['nodes', i], side: 'left'|'right' } — 맨 위 블록 옆에 가로 절반(둘이 칸 나누기가 된다)
+ * 스텝은 맨 위에만 — 번호·시간대는 맨 위 스텝만 세고(stepTimeline), 노션에서도 스텝이 칸 나누기라 칸 안에 못 들어간다.
+ */
+export function canDrop(doc, node, target) {
+  if (!node?.type || !target) return false;
+  if (target.side) {
+    const p = target.path;
+    if (!Array.isArray(p) || p.length !== 2 || p[0] !== 'nodes' || !['left', 'right'].includes(target.side)) return false;
+    const there = getAt(doc, p);
+    return !!there?.type && !NO_SIDE.has(there.type) && !NO_SIDE.has(node.type);
+  }
+  if (!isBlockList(doc, target.containerPath)) return false;
+  return node.type !== 'step' || target.containerPath.length === 1;
+}
+
+/** 블록을 놓는다 → { doc, path(놓은 블록의 경로) }. 원본은 그대로(되돌리기 기록용). */
+export function dropBlock(doc, node, target) {
+  if (!canDrop(doc, node, target)) throw new Error('여기에는 이 블록을 놓을 수 없습니다.');
+  if (target.side) {
+    const i = Number(target.path[1]);
+    const left = target.side === 'left';
+    const next = clone(doc);
+    const there = next.nodes[i];
+    const mine = fitVideo(node, true);
+    next.nodes[i] = { type: 'columns', id: uid(), columns: left ? [[mine], [there]] : [[there], [mine]] };
+    return { doc: fixup(next), path: ['nodes', i, 'columns', left ? 0 : 1, 0] };
+  }
+  const len = getAt(doc, target.containerPath).length;
+  const index = Math.max(0, Math.min(Math.trunc(Number(target.index)) || 0, len));
+  const mine = fitVideo(node, target.containerPath.includes('columns'));
+  return { doc: insertAt(doc, target.containerPath, index, [mine]), path: [...target.containerPath, index] };
+}
+
+/**
+ * 칸 나누기 정리 — 빈 칸은 빼고, 칸이 하나만 남으면 그 칸의 블록을 그 자리에 편다(노션은 칸 하나짜리를 받지 않는다).
+ * 블록을 지운 뒤 부른다 — 가로 절반으로 나란히 놓은 블록 하나를 지우면 남은 블록이 다시 가로 꽉 차게 된다.
+ * 바꿀 것이 없으면 같은 문서를 돌려준다.
+ */
+export function tidyColumns(doc) {
+  if (!doc) return doc;
+  const next = clone(doc);
+  let changed = false;
+  const walk = (list) => {
+    for (let i = 0; i < list.length; i += 1) {
+      const n = list[i];
+      if (n?.type === 'columns') {
+        const all = n.columns ?? [];
+        const keep = all.map((col, c) => ({ col: col ?? [], ratio: n.ratios?.[c] })).filter((k) => k.col.length);
+        if (keep.length <= 1) {
+          list.splice(i, 1, ...(keep[0]?.col ?? []));
+          changed = true;
+          i -= 1; // 편 블록부터 다시 본다
+          continue;
+        }
+        if (keep.length !== all.length) {
+          n.columns = keep.map((k) => k.col);
+          if (n.ratios) n.ratios = keep.map((k) => k.ratio);
+          changed = true;
+        }
+      }
+      for (const [, kids] of childLists(n)) walk(kids);
+    }
+  };
+  walk(next.nodes ?? []);
+  return changed ? next : doc;
+}
+
 // ── 순서에서 나오는 값 ──────────────────────────────────────────────────────
 
 export function fmtClock(sec) {
