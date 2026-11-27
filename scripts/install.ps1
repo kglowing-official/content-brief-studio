@@ -1,7 +1,7 @@
 # Content Brief Studio 설치.
 #
 #   install.bat 을 두 번 누르거나, PowerShell 에 이 한 줄:
-#   irm https://raw.githubusercontent.com/Yongbeen01/content-brief-studio/main/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/kglowing-official/content-brief-studio/main/scripts/install.ps1 | iex
 #
 # 관리자 권한이 필요 없습니다. Node 와 git 이 없으면 설치 프로그램 대신 공식 무설치본(zip)을
 # ~/.content-brief-studio/runtime 아래에 받습니다(MSI 는 UAC 창이 떠서 '원클릭'이 아니게 됩니다).
@@ -15,7 +15,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 $ProgressPreference = 'SilentlyContinue'
 
-$Repo    = if ($env:CBS_REPO) { $env:CBS_REPO } else { 'https://github.com/Yongbeen01/content-brief-studio.git' }
+$Repo    = if ($env:CBS_REPO) { $env:CBS_REPO } else { 'https://github.com/kglowing-official/content-brief-studio.git' }
 $Branch  = if ($env:CBS_BRANCH) { $env:CBS_BRANCH } else { 'main' }
 $AppDir  = if ($env:CBS_APP_DIR) { $env:CBS_APP_DIR } else { Join-Path $env:LOCALAPPDATA 'content-brief-studio' }
 $DataDir = if ($env:CBS_DIR) { $env:CBS_DIR } else { Join-Path $env:USERPROFILE '.content-brief-studio' }

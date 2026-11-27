@@ -20,7 +20,7 @@
 1. 관리자에게 받은 **install.bat** 을 두 번 누릅니다(케비서 「프로그램 다운로드 센터」나 「컨텐츠 브리프 생성」 에서 받아도 됩니다).
    또는 PowerShell 에 이 한 줄:
    ```powershell
-   irm https://raw.githubusercontent.com/Yongbeen01/content-brief-studio/main/scripts/install.ps1 | iex
+   irm https://raw.githubusercontent.com/kglowing-official/content-brief-studio/main/scripts/install.ps1 | iex
    ```
    관리자 권한이 필요 없습니다. Node·git·Claude Code 가 없으면 알아서 받습니다.
 2. 설치 중에 **Claude 로그인** 창이 뜨면 브라우저에서 로그인합니다(Claude Pro/Max/Team 구독 필요).

@@ -20,7 +20,7 @@ echo   Content Brief Studio
 echo   Installing. This window shows the progress.
 echo.
 
-"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Yongbeen01/content-brief-studio/main/scripts/install.ps1 | iex"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/kglowing-official/content-brief-studio/main/scripts/install.ps1 | iex"
 set "RC=%ERRORLEVEL%"
 
 echo.

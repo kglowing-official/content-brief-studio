@@ -37,6 +37,16 @@ function run(args) {
 
 const isGit = () => fs.existsSync(path.join(ROOT, '.git'));
 
+// 2026-11 저장소가 Yongbeen01 개인 계정에서 회사 계정 kglowing-official 로 옮겨졌다.
+// 옛 주소로 설치된 PC 가 개인 계정이 정리된 뒤에도 업데이트를 받도록 fetch 전에
+// origin 을 새 주소로 바꿔 둔다. 옛 주소일 때만 건드린다.
+const OLD_ORIGIN = /github\.com[/:]Yongbeen01\/content-brief-studio(\.git)?\/?$/i;
+const NEW_ORIGIN = 'https://github.com/kglowing-official/content-brief-studio.git';
+async function repointOrigin() {
+  const cur = (await run(['remote', 'get-url', 'origin'])).out.trim();
+  if (OLD_ORIGIN.test(cur)) await run(['remote', 'set-url', 'origin', NEW_ORIGIN]);
+}
+
 function readHead() {
   try {
     return String(execFileSync(gitBin(), ['rev-parse', 'HEAD'], {
@@ -70,6 +80,7 @@ export async function checkForUpdate() {
   status.checkedAt = Date.now();
   status.error = '';
   if (!isGit()) return updateStatus();
+  await repointOrigin();
   const fetched = await run(['fetch', '--quiet', 'origin', BRANCH]);
   if (!fetched.ok) {
     status.error = fetched.err.slice(0, 200);
